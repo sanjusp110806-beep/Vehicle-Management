@@ -434,11 +434,13 @@ const isProd = process.env.NODE_ENV === 'production';
 
 async function start() {
   if (!isProd) {
+    process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         watch: null,
       },
       appType: 'spa',
