@@ -1,26 +1,102 @@
-import { useState } from 'react';
-import { Car, ShieldCheck, Wrench, Users, FileSpreadsheet, Code2 } from 'lucide-react';
-import { signInWithGoogle } from '../lib/firebase.ts';
+import { useEffect, useState } from 'react';
+import { Car, ExternalLink, ShieldCheck, Wrench, Users, FileSpreadsheet, Code2 } from 'lucide-react';
+import {
+  resolveRedirectSignIn,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
+} from '../lib/firebase.ts';
 import { HERO_DEPOT_IMAGE } from '../lib/images.ts';
+
+interface AuthErrorInfo {
+  code?: string;
+  message: string;
+  showPopupHelp?: boolean;
+}
+
+function mapAuthError(err: unknown): AuthErrorInfo {
+  const code = (err as { code?: string })?.code;
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/popup-blocked':
+      return {
+        code,
+        message:
+          'Your browser blocked the Google sign-in popup. Allow popups for this site, open the app in a new tab, or continue with redirect sign-in below.',
+        showPopupHelp: true,
+      };
+    case 'auth/popup-closed-by-user':
+      return {
+        code,
+        message: 'The Google sign-in window was closed before finishing. Click Sign in with Google to try again.',
+        showPopupHelp: true,
+      };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        message: 'Another sign-in popup is already open. Complete or close it and try again.',
+        showPopupHelp: true,
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        message: `This domain (${host}) is not yet authorized for Firebase sign-in. Add it under Firebase Console → Authentication → Settings → Authorized domains.`,
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        message: 'Google Sign-In is not enabled in the Firebase project yet.',
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        message: 'Network error while reaching Google Sign-In. Check your connection and retry.',
+      };
+    default: {
+      const detail = err instanceof Error ? err.message : '';
+      return {
+        code,
+        message: detail
+          ? `Sign-in failed (${code ?? 'unknown'}): ${detail}`
+          : 'Unable to complete Google sign-in. Try opening the app in a new tab or using redirect sign-in.',
+        showPopupHelp: true,
+      };
+    }
+  }
+}
 
 export function AuthScreen() {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AuthErrorInfo | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    resolveRedirectSignIn().catch((err) => {
+      if (err) {
+        setError(mapAuthError(err));
+      }
+    });
+  }, []);
+
   const handleSignIn = async () => {
-    setLoading(true);
     setError(null);
+    setLoading(true);
     try {
       await signInWithGoogle();
     } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user') {
-        setError('Sign-in was cancelled before completing.');
-      } else {
-        setError('Unable to sign in right now. Please allow popups and try again.');
-      }
+      setError(mapAuthError(err));
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setError(mapAuthError(err));
       setLoading(false);
     }
   };
@@ -83,9 +159,29 @@ export function AuthScreen() {
             </button>
 
             {error && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
-                {error}
-              </p>
+              <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3.5 py-3 space-y-2.5">
+                <p className="leading-relaxed">{error.message}</p>
+                {error.showPopupHelp && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '/'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#0B1F3A] hover:underline"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open app in new tab
+                    </a>
+                    <button
+                      type="button"
+                      onClick={handleRedirectSignIn}
+                      className="font-semibold text-[#EA580C] hover:underline cursor-pointer"
+                    >
+                      Try redirect sign-in
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             <p className="text-xs text-slate-500">
